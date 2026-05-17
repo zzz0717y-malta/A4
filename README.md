@@ -84,3 +84,13 @@ docs/index.html
 ```
 
 该页面使用合成 CIFAR-like 小图来演示算法过程；真实 CIFAR-10 的训练、KNN 评估和线性分类器模板图以 Python 脚本输出为准。
+
+## Streamlit Cloud 部署
+
+本项目的主模块可以直接设置为：
+
+```text
+src/cifar_classification_demo.py
+```
+
+脚本会自动识别 Streamlit 运行时：在 Streamlit Cloud 中显示交互式页面；在本地用 `python` 运行时保持命令行批量导图模式。

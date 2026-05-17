@@ -11,14 +11,20 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import pickle
+import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+import matplotlib
+
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -885,6 +891,177 @@ def run_all(args: argparse.Namespace) -> dict:
     return summary
 
 
+def is_streamlit_runtime() -> bool:
+    try:
+        import streamlit as st
+
+        runtime = getattr(st, "runtime", None)
+        if runtime is not None and runtime.exists():
+            return True
+    except Exception:
+        pass
+
+    try:
+        from streamlit.runtime.scriptrunner import get_script_run_ctx
+
+        if get_script_run_ctx() is not None:
+            return True
+    except Exception:
+        pass
+
+    try:
+        from streamlit.runtime.scriptrunner_utils.script_run_context import get_script_run_ctx
+
+        if get_script_run_ctx() is not None:
+            return True
+    except Exception:
+        pass
+
+    return any(key.startswith("STREAMLIT") for key in os.environ) and any(
+        "streamlit" in arg.lower() for arg in sys.argv
+    )
+
+
+def streamlit_args(
+    *,
+    data_dir: Path,
+    output_dir: Path,
+    synthetic: bool,
+    download_cifar: bool,
+    max_train: int,
+    max_test: int,
+    k_values: list[int],
+    linear_steps: int,
+    batch_size: int,
+    learning_rate: float,
+    reg: float,
+    seed: int,
+) -> argparse.Namespace:
+    return argparse.Namespace(
+        data_dir=data_dir,
+        output_dir=output_dir,
+        download_cifar=download_cifar,
+        synthetic=synthetic,
+        no_synthetic_fallback=False,
+        max_train=max_train,
+        max_test=max_test,
+        knn_k=k_values,
+        linear_steps=linear_steps,
+        batch_size=batch_size,
+        learning_rate=learning_rate,
+        reg=reg,
+        seed=seed,
+    )
+
+
+def run_streamlit_app() -> None:
+    import streamlit as st
+
+    st.set_page_config(
+        page_title="CIFAR Linear Classifier Demo",
+        page_icon="📊",
+        layout="wide",
+    )
+    st.title("CIFAR 图像分类与优化可视化示例")
+    st.caption(
+        "Least Squares、KNN、线性分类器模板图像、SGD/Momentum 和不同 loss 计算过程。"
+    )
+
+    with st.sidebar:
+        st.header("实验设置")
+        source = st.radio(
+            "数据来源",
+            ["合成 CIFAR-like 数据", "尝试读取 data/cifar-10-batches-py"],
+            index=0,
+        )
+        max_train = st.slider("训练样本数", 200, 3000, 500, step=100)
+        max_test = st.slider("测试样本数", 50, 600, 120, step=50)
+        linear_steps = st.slider("线性分类器训练步数", 100, 1000, 250, step=50)
+        batch_size = st.slider("batch size", 50, 400, 128, step=10)
+        learning_rate = st.slider("learning rate", 0.05, 0.60, 0.35, step=0.05)
+        reg = st.select_slider("L2 正则", options=[0.0, 1e-5, 1e-4, 1e-3], value=1e-4)
+        seed = st.number_input("随机种子", min_value=0, max_value=9999, value=42, step=1)
+        k_text = st.text_input("KNN 的 K 值", value="1,3,5,7")
+        download_cifar = st.checkbox("缺失时尝试下载 CIFAR-10", value=False)
+        run_clicked = st.button("运行 / 更新图表", type="primary")
+
+    try:
+        k_values = parse_k_values(k_text)
+    except argparse.ArgumentTypeError as exc:
+        st.error(f"K 值设置有误：{exc}")
+        return
+
+    output_dir = Path(tempfile.gettempdir()) / "cifar_streamlit_outputs"
+    args = streamlit_args(
+        data_dir=Path("data"),
+        output_dir=output_dir,
+        synthetic=source.startswith("合成"),
+        download_cifar=download_cifar,
+        max_train=max_train,
+        max_test=max_test,
+        k_values=k_values,
+        linear_steps=linear_steps,
+        batch_size=batch_size,
+        learning_rate=learning_rate,
+        reg=reg,
+        seed=int(seed),
+    )
+
+    should_run = run_clicked or "summary" not in st.session_state
+    if should_run:
+        with st.spinner("正在训练并生成图表..."):
+            st.session_state.summary = run_all(args)
+
+    summary = st.session_state.summary
+    dataset = summary["dataset"]
+    linear = summary["linear_classifier"]
+    knn = summary["knn"]
+
+    metric_cols = st.columns(4)
+    metric_cols[0].metric("数据集", dataset["name"])
+    metric_cols[1].metric("训练 / 测试", f"{dataset['train_count']} / {dataset['test_count']}")
+    metric_cols[2].metric("线性分类器测试准确率", f"{linear['final_test_accuracy']:.3f}")
+    best_k = max(knn["accuracies"], key=knn["accuracies"].get)
+    metric_cols[3].metric("KNN 最佳 K", f"{best_k} ({knn['accuracies'][best_k]:.3f})")
+
+    tabs = st.tabs(["回归", "KNN", "线性分类器", "优化器", "Loss", "数据样例"])
+    with tabs[0]:
+        st.image(summary["least_squares"]["figure"], use_container_width=True)
+    with tabs[1]:
+        st.image(knn["figure"], use_container_width=True)
+        st.json(knn["accuracies"])
+    with tabs[2]:
+        col_a, col_b = st.columns(2)
+        col_a.image(linear["training_curves"], caption="训练曲线", use_container_width=True)
+        col_b.image(linear["template_figure"], caption="线性分类器模板图像", use_container_width=True)
+    with tabs[3]:
+        st.image(summary["optimizer"]["figure"], use_container_width=True)
+        st.json(
+            {
+                "SGD final loss": summary["optimizer"]["sgd_final_loss"],
+                "Momentum final loss": summary["optimizer"]["momentum_final_loss"],
+            }
+        )
+    with tabs[4]:
+        st.image(summary["loss_demo"]["figure"], use_container_width=True)
+        st.json(
+            {
+                "cross_entropy": summary["loss_demo"]["cross_entropy"],
+                "svm_hinge": summary["loss_demo"]["svm_hinge"],
+                "mse_on_probabilities": summary["loss_demo"]["mse_on_probabilities"],
+            }
+        )
+    with tabs[5]:
+        st.image(summary["contact_sheet"], use_container_width=True)
+
+    with st.expander("本地命令行运行方式"):
+        st.code(
+            "pip install -r requirements.txt\n"
+            "python src/cifar_classification_demo.py --synthetic --max-train 800 --max-test 200 --linear-steps 300",
+            language="powershell",
+        )
+
+
 def main(argv: Iterable[str] | None = None) -> int:
     parser = build_arg_parser()
     args = parser.parse_args(argv)
@@ -898,4 +1075,7 @@ def main(argv: Iterable[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    if is_streamlit_runtime():
+        run_streamlit_app()
+    else:
+        raise SystemExit(main())
