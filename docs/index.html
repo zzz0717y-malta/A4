@@ -1,0 +1,735 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Linear Regression, KNN, Linear Classifier Demo</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f7f8fb;
+      --ink: #17202a;
+      --muted: #637083;
+      --line: #d9e1ea;
+      --panel: #ffffff;
+      --blue: #2f6fbb;
+      --red: #c84f4f;
+      --green: #2d8a60;
+      --amber: #b7791f;
+      --violet: #6d5bd0;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    header {
+      min-height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--line);
+      background: #fff;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    h1 {
+      margin: 0;
+      font-size: clamp(18px, 2vw, 24px);
+      line-height: 1.2;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+    h2 {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.25;
+      letter-spacing: 0;
+    }
+    button, select {
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #fff;
+      color: var(--ink);
+      padding: 0 10px;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+      font-weight: 600;
+    }
+    main {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 18px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      overflow: hidden;
+      min-width: 0;
+    }
+    .panel-head {
+      min-height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 360px;
+      background: #fff;
+    }
+    .wide {
+      grid-column: 1 / -1;
+    }
+    .wide canvas {
+      height: 430px;
+    }
+    @media (max-width: 900px) {
+      header {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+      main {
+        grid-template-columns: 1fr;
+        padding: 12px;
+      }
+      canvas,
+      .wide canvas {
+        height: 420px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Least Squares / KNN / Linear Classifier 可视化实验</h1>
+    <div class="controls">
+      <label for="seed">seed</label>
+      <select id="seed">
+        <option value="7">7</option>
+        <option value="19">19</option>
+        <option value="42" selected>42</option>
+      </select>
+      <button id="rerun" type="button">重新生成</button>
+    </div>
+  </header>
+  <main>
+    <section>
+      <div class="panel-head">
+        <h2>Least Squares Linear Regression</h2>
+        <div class="controls">
+          <label for="noise">noise</label>
+          <select id="noise">
+            <option value="0.35">0.35</option>
+            <option value="0.65" selected>0.65</option>
+            <option value="1.10">1.10</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="leastSquares" width="900" height="520"></canvas>
+    </section>
+    <section>
+      <div class="panel-head">
+        <h2>不同 K 的 KNN 决策对比</h2>
+        <div class="controls">
+          <label for="queryCount">test</label>
+          <select id="queryCount">
+            <option value="70">70</option>
+            <option value="120" selected>120</option>
+            <option value="200">200</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="knn" width="900" height="520"></canvas>
+    </section>
+    <section class="wide">
+      <div class="panel-head">
+        <h2>线性分类器模板图像</h2>
+        <div class="controls">synthetic CIFAR-like images</div>
+      </div>
+      <canvas id="templates" width="1400" height="520"></canvas>
+    </section>
+    <section>
+      <div class="panel-head">
+        <h2>SGD 与 Momentum 的梯度下降轨迹</h2>
+        <div class="controls">
+          <label for="steps">steps</label>
+          <select id="steps">
+            <option value="35">35</option>
+            <option value="55" selected>55</option>
+            <option value="80">80</option>
+          </select>
+        </div>
+      </div>
+      <canvas id="optimizer" width="900" height="520"></canvas>
+    </section>
+    <section>
+      <div class="panel-head">
+        <h2>不同 Loss 的计算过程</h2>
+        <div class="controls">CE / SVM hinge / MSE</div>
+      </div>
+      <canvas id="losses" width="900" height="520"></canvas>
+    </section>
+  </main>
+
+  <script>
+    function RNG(seed) {
+      this.state = seed >>> 0;
+    }
+    RNG.prototype.next = function () {
+      this.state = (1664525 * this.state + 1013904223) >>> 0;
+      return this.state / 4294967296;
+    };
+    RNG.prototype.normal = function () {
+      const u = Math.max(this.next(), 1e-9);
+      const v = Math.max(this.next(), 1e-9);
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    };
+    RNG.prototype.pick = function (items) {
+      return items[Math.floor(this.next() * items.length)];
+    };
+
+    function setupCanvas(canvas) {
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const width = Math.max(1, Math.floor(rect.width * dpr));
+      const height = Math.max(1, Math.floor(rect.height * dpr));
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { ctx, w: rect.width, h: rect.height };
+    }
+
+    function clear(ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    function drawText(ctx, text, x, y, size, color, weight) {
+      ctx.fillStyle = color || "#17202a";
+      ctx.font = `${weight || 500} ${size}px Segoe UI, Arial, sans-serif`;
+      ctx.fillText(text, x, y);
+    }
+
+    function map(value, a0, a1, b0, b1) {
+      return b0 + (value - a0) * (b1 - b0) / (a1 - a0);
+    }
+
+    function drawAxes(ctx, box, xLabel, yLabel) {
+      ctx.strokeStyle = "#ccd6e2";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+      ctx.fillStyle = "#637083";
+      ctx.font = "12px Segoe UI, Arial, sans-serif";
+      ctx.fillText(xLabel, box.x + box.w - 38, box.y + box.h + 24);
+      ctx.save();
+      ctx.translate(box.x - 26, box.y + 32);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText(yLabel, 0, 0);
+      ctx.restore();
+    }
+
+    function leastSquaresDemo(seed) {
+      const canvas = document.getElementById("leastSquares");
+      const { ctx, w, h } = setupCanvas(canvas);
+      clear(ctx, w, h);
+      const rng = new RNG(seed + 101);
+      const noise = Number(document.getElementById("noise").value);
+      const n = 48;
+      const xs = [];
+      const ys = [];
+      for (let i = 0; i < n; i++) {
+        const x = -3 + 6 * i / (n - 1);
+        const y = 1.75 * x - 0.55 + rng.normal() * noise;
+        xs.push(x);
+        ys.push(y);
+      }
+      const sx = xs.reduce((a, b) => a + b, 0);
+      const sy = ys.reduce((a, b) => a + b, 0);
+      const sxx = xs.reduce((a, b) => a + b * b, 0);
+      const sxy = xs.reduce((a, b, i) => a + b * ys[i], 0);
+      const denom = n * sxx - sx * sx;
+      const slope = (n * sxy - sx * sy) / denom;
+      const intercept = (sy - slope * sx) / n;
+      let gdSlope = -1.1;
+      let gdIntercept = 1.2;
+      const losses = [];
+      for (let step = 0; step < 100; step++) {
+        let gradS = 0;
+        let gradB = 0;
+        let loss = 0;
+        for (let i = 0; i < n; i++) {
+          const err = gdSlope * xs[i] + gdIntercept - ys[i];
+          loss += err * err;
+          gradS += 2 * xs[i] * err / n;
+          gradB += 2 * err / n;
+        }
+        losses.push(loss / n);
+        gdSlope -= 0.035 * gradS;
+        gdIntercept -= 0.035 * gradB;
+      }
+      const box = { x: 48, y: 42, w: w * 0.56, h: h - 92 };
+      const lossBox = { x: box.x + box.w + 48, y: 42, w: w - box.w - 110, h: h - 92 };
+      drawAxes(ctx, box, "x", "y");
+      const yMin = Math.min(...ys, -7);
+      const yMax = Math.max(...ys, 7);
+      function px(x) { return map(x, -3.25, 3.25, box.x, box.x + box.w); }
+      function py(y) { return map(y, yMin, yMax, box.y + box.h, box.y); }
+      ctx.fillStyle = "#2f6fbb";
+      xs.forEach((x, i) => {
+        ctx.beginPath();
+        ctx.arc(px(x), py(ys[i]), 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      function line(s, b, color, width) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.beginPath();
+        ctx.moveTo(px(-3.2), py(s * -3.2 + b));
+        ctx.lineTo(px(3.2), py(s * 3.2 + b));
+        ctx.stroke();
+      }
+      line(1.75, -0.55, "#17202a", 1.5);
+      line(slope, intercept, "#2d8a60", 3);
+      line(gdSlope, gdIntercept, "#c84f4f", 2);
+      drawText(ctx, `closed form: y=${slope.toFixed(2)}x${intercept >= 0 ? "+" : ""}${intercept.toFixed(2)}`, box.x + 8, box.y + 20, 13, "#2d8a60", 700);
+      drawText(ctx, `GD: y=${gdSlope.toFixed(2)}x${gdIntercept >= 0 ? "+" : ""}${gdIntercept.toFixed(2)}`, box.x + 8, box.y + 40, 13, "#c84f4f", 700);
+      drawAxes(ctx, lossBox, "iter", "MSE");
+      const maxLoss = Math.max(...losses);
+      ctx.strokeStyle = "#6d5bd0";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      losses.forEach((loss, i) => {
+        const x = map(i, 0, losses.length - 1, lossBox.x, lossBox.x + lossBox.w);
+        const y = map(loss, 0, maxLoss, lossBox.y + lossBox.h, lossBox.y);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      drawText(ctx, "MSE loss", lossBox.x + 10, lossBox.y + 22, 13, "#6d5bd0", 700);
+    }
+
+    function generateKnnData(seed, nTrain, nTest) {
+      const rng = new RNG(seed + 202);
+      const centers = [
+        { x: -1.3, y: -0.3, c: 0 },
+        { x: 1.0, y: -0.55, c: 1 },
+        { x: 0.05, y: 1.0, c: 2 }
+      ];
+      function sample(count) {
+        const out = [];
+        for (let i = 0; i < count; i++) {
+          const base = centers[i % centers.length];
+          const stretch = base.c === 2 ? 0.52 : 0.44;
+          out.push({
+            x: base.x + rng.normal() * stretch + (rng.next() - 0.5) * 0.35,
+            y: base.y + rng.normal() * 0.38,
+            c: base.c
+          });
+        }
+        return out;
+      }
+      return { train: sample(nTrain), test: sample(nTest) };
+    }
+
+    function predictKnn(train, x, y, k) {
+      const nearest = train.map(p => ({
+        c: p.c,
+        d: (p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)
+      })).sort((a, b) => a.d - b.d).slice(0, k);
+      const counts = [0, 0, 0];
+      nearest.forEach(p => counts[p.c] += 1);
+      return counts.indexOf(Math.max(...counts));
+    }
+
+    function drawMiniImage(ctx, type, x, y, size) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = ["#d7ecff", "#eeeeef", "#dff1dd"][type];
+      ctx.fillRect(0, 0, size, size);
+      const s = size / 32;
+      ctx.scale(s, s);
+      if (type === 0) {
+        ctx.fillStyle = "#f3f6f8";
+        ctx.fillRect(7, 15, 18, 4);
+        ctx.strokeStyle = "#dbe2e8";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(13, 10);
+        ctx.lineTo(19, 24);
+        ctx.stroke();
+      } else if (type === 1) {
+        ctx.fillStyle = "#cc4444";
+        ctx.fillRect(5, 16, 22, 7);
+        ctx.fillStyle = "#e77468";
+        ctx.fillRect(10, 11, 11, 6);
+        ctx.fillStyle = "#222";
+        ctx.beginPath();
+        ctx.arc(10, 24, 3, 0, Math.PI * 2);
+        ctx.arc(23, 24, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = "#e2bd43";
+        ctx.beginPath();
+        ctx.arc(16, 17, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#202020";
+        ctx.beginPath();
+        ctx.arc(19, 13, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function knnDemo(seed) {
+      const canvas = document.getElementById("knn");
+      const { ctx, w, h } = setupCanvas(canvas);
+      clear(ctx, w, h);
+      const queryCount = Number(document.getElementById("queryCount").value);
+      const { train, test } = generateKnnData(seed, 90, queryCount);
+      const ks = [1, 5, 15];
+      const colors = ["rgba(47,111,187,0.18)", "rgba(200,79,79,0.18)", "rgba(45,138,96,0.18)"];
+      const solid = ["#2f6fbb", "#c84f4f", "#2d8a60"];
+      const gap = 16;
+      const colW = (w - gap * 4) / 3;
+      const boxH = h - 96;
+      ks.forEach((k, col) => {
+        const box = { x: gap + col * (colW + gap), y: 44, w: colW, h: boxH };
+        const step = 9;
+        for (let gx = 0; gx < box.w; gx += step) {
+          for (let gy = 0; gy < box.h; gy += step) {
+            const x = map(gx + step / 2, 0, box.w, -2.5, 2.3);
+            const y = map(gy + step / 2, box.h, 0, -1.8, 2.0);
+            ctx.fillStyle = colors[predictKnn(train, x, y, k)];
+            ctx.fillRect(box.x + gx, box.y + gy, step + 1, step + 1);
+          }
+        }
+        ctx.strokeStyle = "#ccd6e2";
+        ctx.strokeRect(box.x, box.y, box.w, box.h);
+        train.forEach(p => {
+          const px = map(p.x, -2.5, 2.3, box.x, box.x + box.w);
+          const py = map(p.y, -1.8, 2.0, box.y + box.h, box.y);
+          ctx.fillStyle = solid[p.c];
+          ctx.beginPath();
+          ctx.arc(px, py, 3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        let correct = 0;
+        test.forEach(p => {
+          if (predictKnn(train, p.x, p.y, k) === p.c) correct += 1;
+        });
+        drawText(ctx, `K=${k}  acc=${(correct / test.length).toFixed(2)}`, box.x, 24, 14, "#17202a", 700);
+        for (let i = 0; i < 3; i++) {
+          drawMiniImage(ctx, i, box.x + 10 + i * 36, box.y + box.h + 12, 28);
+          drawText(ctx, ["air", "car", "bird"][i], box.x + 12 + i * 36, box.y + box.h + 54, 11, solid[i], 700);
+        }
+      });
+    }
+
+    function syntheticTemplatePixels(type, rng) {
+      const size = 24;
+      const pixels = new Array(size * size * 3).fill(0);
+      const bg = [
+        [118, 183, 237], [92, 92, 92], [96, 156, 91], [190, 155, 119], [74, 132, 72],
+        [133, 177, 214], [67, 151, 155], [94, 154, 87], [59, 126, 186], [86, 88, 92]
+      ][type];
+      function set(x, y, color) {
+        if (x < 0 || x >= size || y < 0 || y >= size) return;
+        const idx = (y * size + x) * 3;
+        pixels[idx] = color[0];
+        pixels[idx + 1] = color[1];
+        pixels[idx + 2] = color[2];
+      }
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          set(x, y, bg.map(v => Math.max(0, Math.min(255, v + rng.normal() * 10))));
+        }
+      }
+      function rect(x0, y0, x1, y1, color) {
+        for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, color);
+      }
+      function disk(cx, cy, r, color) {
+        for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+          if ((x - cx) ** 2 + (y - cy) ** 2 <= r * r) set(x, y, color);
+        }
+      }
+      const jx = Math.floor(rng.next() * 5) - 2;
+      const jy = Math.floor(rng.next() * 5) - 2;
+      const t = type;
+      if (t === 0) { rect(5 + jx, 11 + jy, 19 + jx, 14 + jy, [236, 239, 242]); rect(10 + jx, 7 + jy, 14 + jx, 19 + jy, [218, 225, 230]); }
+      if (t === 1) { rect(4 + jx, 12 + jy, 20 + jx, 17 + jy, [194, 48, 48]); rect(8 + jx, 8 + jy, 16 + jx, 13 + jy, [225, 80, 74]); disk(8 + jx, 18 + jy, 2, [20, 20, 20]); disk(18 + jx, 18 + jy, 2, [20, 20, 20]); }
+      if (t === 2) { disk(12 + jx, 13 + jy, 6, [226, 186, 58]); disk(15 + jx, 10 + jy, 1, [20, 20, 20]); }
+      if (t === 3) { disk(12 + jx, 13 + jy, 7, [218, 123, 65]); rect(7 + jx, 5 + jy, 9 + jx, 10 + jy, [210, 95, 55]); rect(17 + jx, 5 + jy, 19 + jx, 10 + jy, [210, 95, 55]); }
+      if (t === 4) { rect(7 + jx, 11 + jy, 18 + jx, 16 + jy, [139, 91, 52]); rect(8 + jx, 16 + jy, 10 + jx, 22 + jy, [95, 58, 35]); rect(16 + jx, 16 + jy, 18 + jx, 22 + jy, [95, 58, 35]); }
+      if (t === 5) { disk(12 + jx, 13 + jy, 7, [151, 100, 64]); disk(7 + jx, 9 + jy, 2, [92, 58, 39]); disk(17 + jx, 9 + jy, 2, [92, 58, 39]); }
+      if (t === 6) { disk(12 + jx, 14 + jy, 7, [64, 185, 74]); disk(8 + jx, 8 + jy, 2, [223, 244, 210]); disk(16 + jx, 8 + jy, 2, [223, 244, 210]); }
+      if (t === 7) { rect(6 + jx, 11 + jy, 19 + jx, 16 + jy, [125, 78, 44]); rect(16 + jx, 8 + jy, 20 + jx, 13 + jy, [125, 78, 44]); rect(8 + jx, 16 + jy, 10 + jx, 22 + jy, [80, 48, 30]); rect(17 + jx, 16 + jy, 19 + jx, 22 + jy, [80, 48, 30]); }
+      if (t === 8) { rect(6 + jx, 13 + jy, 19 + jx, 18 + jy, [116, 71, 45]); rect(10 + jx, 7 + jy, 14 + jx, 13 + jy, [238, 238, 230]); }
+      if (t === 9) { rect(4 + jx, 11 + jy, 16 + jx, 17 + jy, [232, 188, 55]); rect(16 + jx, 13 + jy, 22 + jx, 17 + jy, [222, 136, 41]); disk(8 + jx, 18 + jy, 2, [20, 20, 20]); disk(19 + jx, 18 + jy, 2, [20, 20, 20]); }
+      return { pixels, size };
+    }
+
+    function templatesDemo(seed) {
+      const canvas = document.getElementById("templates");
+      const { ctx, w, h } = setupCanvas(canvas);
+      clear(ctx, w, h);
+      const rng = new RNG(seed + 303);
+      const names = ["airplane", "automobile", "bird", "cat", "deer", "dog", "frog", "horse", "ship", "truck"];
+      const size = 24;
+      const averages = [];
+      const global = new Array(size * size * 3).fill(0);
+      for (let c = 0; c < 10; c++) {
+        const avg = new Array(size * size * 3).fill(0);
+        const count = 34;
+        for (let i = 0; i < count; i++) {
+          const sample = syntheticTemplatePixels(c, rng).pixels;
+          for (let j = 0; j < sample.length; j++) {
+            avg[j] += sample[j] / count;
+            global[j] += sample[j] / (count * 10);
+          }
+        }
+        averages.push(avg);
+      }
+      const cols = 10;
+      const gap = Math.max(8, Math.min(18, (w - 10 * 90) / 11));
+      const tile = Math.min(78, (w - gap * 11) / cols);
+      const startX = (w - (tile * cols + gap * (cols - 1))) / 2;
+      const y = 72;
+      drawText(ctx, "template ~= class average - global average, shown as normalized RGB weights", 18, 34, 14, "#637083", 600);
+      for (let c = 0; c < 10; c++) {
+        const x = startX + c * (tile + gap);
+        const img = ctx.createImageData(size, size);
+        const vals = averages[c].map((v, i) => v - global[i]);
+        const lo = vals.reduce((a, b) => Math.min(a, b), Infinity);
+        const hi = vals.reduce((a, b) => Math.max(a, b), -Infinity);
+        for (let i = 0; i < size * size; i++) {
+          for (let ch = 0; ch < 3; ch++) {
+            const v = vals[i * 3 + ch];
+            img.data[i * 4 + ch] = Math.round(255 * (v - lo) / Math.max(1e-6, hi - lo));
+          }
+          img.data[i * 4 + 3] = 255;
+        }
+        const temp = document.createElement("canvas");
+        temp.width = size;
+        temp.height = size;
+        temp.getContext("2d").putImageData(img, 0, 0);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(temp, x, y, tile, tile);
+        ctx.strokeStyle = "#ccd6e2";
+        ctx.strokeRect(x, y, tile, tile);
+        drawText(ctx, names[c], x, y + tile + 22, Math.max(10, Math.min(12, tile / 6)), "#17202a", 700);
+      }
+      const barY = y + tile + 58;
+      const barW = w - 52;
+      ctx.fillStyle = "#eef3f8";
+      ctx.fillRect(26, barY, barW, 18);
+      const grad = ctx.createLinearGradient(26, 0, 26 + barW, 0);
+      grad.addColorStop(0, "#2f6fbb");
+      grad.addColorStop(0.5, "#f7f8fb");
+      grad.addColorStop(1, "#c84f4f");
+      ctx.fillStyle = grad;
+      ctx.fillRect(26, barY, barW, 18);
+      drawText(ctx, "negative weight", 26, barY + 40, 12, "#2f6fbb", 700);
+      drawText(ctx, "positive weight", 26 + barW - 95, barY + 40, 12, "#c84f4f", 700);
+    }
+
+    function optimizerDemo(seed) {
+      const canvas = document.getElementById("optimizer");
+      const { ctx, w, h } = setupCanvas(canvas);
+      clear(ctx, w, h);
+      const rng = new RNG(seed + 404);
+      const steps = Number(document.getElementById("steps").value);
+      function grad(p) { return [p[0], 18 * p[1]]; }
+      function loss(p) { return 0.5 * (p[0] * p[0] + 18 * p[1] * p[1]); }
+      let sgd = [4.3, -3.0];
+      let mom = [4.3, -3.0];
+      let vel = [0, 0];
+      const pathS = [sgd.slice()];
+      const pathM = [mom.slice()];
+      const lossesS = [loss(sgd)];
+      const lossesM = [loss(mom)];
+      for (let i = 0; i < steps; i++) {
+        const gs = grad(sgd);
+        gs[0] += rng.normal() * 0.65;
+        gs[1] += rng.normal() * 2.0;
+        sgd = [sgd[0] - 0.075 * gs[0], sgd[1] - 0.075 * gs[1]];
+        const gm = grad(mom);
+        vel = [0.84 * vel[0] - 0.045 * gm[0], 0.84 * vel[1] - 0.045 * gm[1]];
+        mom = [mom[0] + vel[0], mom[1] + vel[1]];
+        pathS.push(sgd.slice());
+        pathM.push(mom.slice());
+        lossesS.push(loss(sgd));
+        lossesM.push(loss(mom));
+      }
+      const box = { x: 48, y: 38, w: w * 0.54, h: h - 88 };
+      const lossBox = { x: box.x + box.w + 46, y: 38, w: w - box.w - 105, h: h - 88 };
+      function px(x) { return map(x, -5, 5, box.x, box.x + box.w); }
+      function py(y) { return map(y, -4, 4, box.y + box.h, box.y); }
+      for (let lv = 8; lv <= 160; lv += 14) {
+        ctx.strokeStyle = "#e0e6ee";
+        ctx.beginPath();
+        for (let i = 0; i <= 160; i++) {
+          const t = 2 * Math.PI * i / 160;
+          const x = Math.sqrt(2 * lv) * Math.cos(t);
+          const y = Math.sqrt(2 * lv / 18) * Math.sin(t);
+          if (i === 0) ctx.moveTo(px(x), py(y)); else ctx.lineTo(px(x), py(y));
+        }
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "#ccd6e2";
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+      function drawPath(path, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        path.forEach((p, i) => {
+          if (i === 0) ctx.moveTo(px(p[0]), py(p[1])); else ctx.lineTo(px(p[0]), py(p[1]));
+        });
+        ctx.stroke();
+        ctx.fillStyle = color;
+        path.forEach((p, i) => {
+          if (i % 5 === 0 || i === path.length - 1) {
+            ctx.beginPath();
+            ctx.arc(px(p[0]), py(p[1]), 3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+      }
+      drawPath(pathS, "#c84f4f");
+      drawPath(pathM, "#2d8a60");
+      drawText(ctx, "SGD", box.x + 12, box.y + 22, 13, "#c84f4f", 700);
+      drawText(ctx, "Momentum", box.x + 58, box.y + 22, 13, "#2d8a60", 700);
+      drawAxes(ctx, lossBox, "step", "loss");
+      const maxLoss = Math.max(lossesS[0], lossesM[0]);
+      function drawLoss(vals, color) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        vals.forEach((v, i) => {
+          const x = map(i, 0, vals.length - 1, lossBox.x, lossBox.x + lossBox.w);
+          const y = map(Math.log(v + 1e-4), Math.log(1e-4), Math.log(maxLoss), lossBox.y + lossBox.h, lossBox.y);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      }
+      drawLoss(lossesS, "#c84f4f");
+      drawLoss(lossesM, "#2d8a60");
+    }
+
+    function lossesDemo() {
+      const canvas = document.getElementById("losses");
+      const { ctx, w, h } = setupCanvas(canvas);
+      clear(ctx, w, h);
+      const scores = [
+        [3.2, 1.0, -0.7, 0.4],
+        [0.1, 1.3, 2.2, -1.0],
+        [-0.6, 2.5, 0.3, 1.2]
+      ];
+      const labels = [0, 2, 1];
+      const probs = scores.map(row => {
+        const m = Math.max(...row);
+        const exps = row.map(v => Math.exp(v - m));
+        const sum = exps.reduce((a, b) => a + b, 0);
+        return exps.map(v => v / sum);
+      });
+      const ce = probs.map((row, i) => -Math.log(row[labels[i]]));
+      const svm = scores.map((row, i) => {
+        const correct = row[labels[i]];
+        return row.reduce((sum, val, j) => sum + (j === labels[i] ? 0 : Math.max(0, val - correct + 1)), 0);
+      });
+      const mse = probs.map((row, i) => row.reduce((sum, val, j) => {
+        const target = j === labels[i] ? 1 : 0;
+        return sum + (val - target) * (val - target);
+      }, 0) / row.length);
+      const table = { x: 42, y: 44, w: w * 0.48, h: h - 96 };
+      const cellW = table.w / 5;
+      const cellH = 44;
+      drawText(ctx, "scores, true class marked T", table.x, 24, 14, "#17202a", 700);
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 5; c++) {
+          const x = table.x + c * cellW;
+          const y = table.y + r * cellH;
+          ctx.strokeStyle = "#d9e1ea";
+          ctx.strokeRect(x, y, cellW, cellH);
+          if (r === 0 && c > 0) drawText(ctx, `class ${c - 1}`, x + 8, y + 27, 12, "#637083", 700);
+          if (c === 0 && r > 0) drawText(ctx, `sample ${r - 1}`, x + 8, y + 27, 12, "#637083", 700);
+          if (r > 0 && c > 0) {
+            const val = scores[r - 1][c - 1];
+            const heat = Math.max(0, Math.min(1, (val + 1.2) / 4.8));
+            ctx.fillStyle = `rgba(${Math.round(47 + heat * 153)}, ${Math.round(111 - heat * 32)}, ${Math.round(187 - heat * 110)}, 0.18)`;
+            ctx.fillRect(x + 1, y + 1, cellW - 2, cellH - 2);
+            drawText(ctx, val.toFixed(1), x + 10, y + 27, 13, "#17202a", 700);
+            if (labels[r - 1] === c - 1) drawText(ctx, "T", x + cellW - 22, y + 27, 13, "#2d8a60", 800);
+          }
+        }
+      }
+      const chart = { x: table.x + table.w + 55, y: 54, w: w - table.w - 110, h: h - 108 };
+      drawAxes(ctx, chart, "sample", "loss");
+      const maxVal = Math.max(...ce, ...svm, ...mse) * 1.1;
+      const names = ["CE", "SVM", "MSE"];
+      const cols = ["#2f6fbb", "#c84f4f", "#2d8a60"];
+      for (let i = 0; i < 3; i++) {
+        const values = [ce, svm, mse][i];
+        for (let s = 0; s < 3; s++) {
+          const bw = chart.w / 13;
+          const x = chart.x + chart.w * (s + 0.55) / 3 + (i - 1) * (bw + 2);
+          const bh = map(values[s], 0, maxVal, 0, chart.h);
+          ctx.fillStyle = cols[i];
+          ctx.fillRect(x, chart.y + chart.h - bh, bw, bh);
+        }
+        drawText(ctx, names[i], chart.x + 12 + i * 58, chart.y + 18, 12, cols[i], 800);
+      }
+      const formulaY = table.y + 4 * cellH + 34;
+      drawText(ctx, `CE mean = ${(ce.reduce((a, b) => a + b, 0) / ce.length).toFixed(3)}`, table.x, formulaY, 13, "#2f6fbb", 700);
+      drawText(ctx, `SVM mean = ${(svm.reduce((a, b) => a + b, 0) / svm.length).toFixed(3)}`, table.x, formulaY + 24, 13, "#c84f4f", 700);
+      drawText(ctx, `MSE mean = ${(mse.reduce((a, b) => a + b, 0) / mse.length).toFixed(3)}`, table.x, formulaY + 48, 13, "#2d8a60", 700);
+    }
+
+    function renderAll() {
+      const seed = Number(document.getElementById("seed").value);
+      leastSquaresDemo(seed);
+      knnDemo(seed);
+      templatesDemo(seed);
+      optimizerDemo(seed);
+      lossesDemo();
+    }
+
+    document.getElementById("rerun").addEventListener("click", renderAll);
+    ["seed", "noise", "queryCount", "steps"].forEach(id => {
+      document.getElementById(id).addEventListener("change", renderAll);
+    });
+    window.addEventListener("resize", renderAll);
+    renderAll();
+  </script>
+</body>
+</html>
